@@ -1,0 +1,12 @@
+{
+  "language": "jp",
+  "name": "[青眼の白龍(ブルーアイズ・ホワイト・ドラゴン)]",
+  "attribute": "light",
+  "level": 8,
+  "monsterTypeLine": "ドラゴン[族(ぞく)]",
+  "atk": 3000,
+  "def": 2500,
+  "cardText": "[攻撃力(こうげきりょく)]は[計(はか)]り[知(し)]れない。",
+  "cardNumber": "LB-01",
+  "copyrightLanguage": "jp"
+}

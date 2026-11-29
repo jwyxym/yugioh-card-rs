@@ -1,0 +1,15 @@
+{
+  "language": "sc",
+  "name": "青眼白龙",
+  "cardLayout": "monster",
+  "monsterFrame": "normal",
+  "attribute": "light",
+  "level": 8,
+  "monsterTypeLine": "龙族/通常",
+  "atk": 3000,
+  "def": 2500,
+  "cardText": "以高攻击力著称的传说之龙。任何对手都能将之粉碎，其破坏力不可估量。",
+  "cardNumber": "SD25-SC001",
+  "password": "89631139",
+  "artwork": "/examples/89631139.jpg"
+}
