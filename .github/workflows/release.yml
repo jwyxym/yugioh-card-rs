@@ -31,6 +31,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
+      - uses: taiki-e/install-action@wasm-pack
       - name: Build WASM and npm package
         shell: bash
         run: |
