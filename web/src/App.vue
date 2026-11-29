@@ -286,7 +286,7 @@ function setScale(event) {
         <footer class="preview-footer">
           <div class="segmented" role="group" aria-label="预览缩放">
             <button type="button" :aria-pressed="zoom === 'fit'" @click="zoom = 'fit'">适合窗口</button>
-            <button type="button" :aria-pressed="zoom === 'original'" @click="zoom = 'original'">预览原大</button>
+            <button type="button" :aria-pressed="zoom === 'original'" @click="zoom = 'original'">原本尺寸</button>
           </div>
           <span role="status">{{ loading ? '渲染中…' : outputSize + ' px' }}</span>
         </footer>
