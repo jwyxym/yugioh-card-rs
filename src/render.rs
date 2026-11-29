@@ -81,24 +81,34 @@ impl Card {
             .map(decode)
             .transpose()
             .map_err(|error| format!("invalid artwork: {error}"))?;
+        let mut empty: bool = true;
         for layer in scene::build(self) {
             match layer {
                 Layer::Sprite { key, x, y, right } => {
                     let image = &images[&key];
                     let x = if right { x - image.width() as i32 } else { x };
-                    draw_sprite(&mut canvas, image, x, y, transform);
+                    if empty && x == 0 && y == 0 && transform.is_identity()
+                        && image.width() == width && image.height() == height
+                    {
+                        canvas.data_mut().copy_from_slice(image.data());
+                    } else {
+                        draw_sprite(&mut canvas, image, x, y, transform);
+                    }
                 }
                 Layer::Artwork(area) => {
                     if let Some(artwork) = &artwork {
                         draw_artwork(&mut canvas, artwork, area, transform)?;
                     }
                 }
-                Layer::Text(text) => typography::draw(&mut canvas, &text, &fonts, transform)?,
+                Layer::Text(text) => {
+                    typography::draw(&mut canvas, &text, &fonts, transform)?;
+                }
                 Layer::Label { text, icon, suffix } => {
                     let icon = icon.as_ref().map(|key| &images[key]);
                     typography::draw_label(&mut canvas, &text, icon, suffix, &fonts, transform)?;
                 }
             }
+            empty = false;
         }
         if self.data.round_corners {
             let mut mask = Mask::new(width, height).ok_or("cannot allocate corner mask")?;

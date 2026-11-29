@@ -4,6 +4,11 @@ version = "0.1.0"
 edition = "2024"
 license = "MIT"
 description = "Yu-Gi-Oh! card renderer for native Rust and WebAssembly"
+include = [
+	"/src/**",
+	"/Cargo.toml",
+	"/Cargo.lock",
+]
 
 [lib]
 name = "yugioh_card"

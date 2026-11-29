@@ -1,0 +1,133 @@
+name: Build and release
+
+on:
+  push:
+    tags:
+      - '*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-build
+  cancel-in-progress: false
+
+jobs:
+  web:
+    if: github.ref_name != 'release-latest'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: kooriookami/yugioh-card
+          ref: 8a250e741cb7fe054f19904a46b185cd0be2c37b
+          path: upstream-assets
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - name: Build WASM and npm package
+        shell: bash
+        run: |
+          wasm-pack build --target web --locked
+          mkdir -p release
+          (cd pkg && npm pack --pack-destination ../release)
+          mv release/*.tgz release/yugioh-card-rs-npm.tgz
+          cp pkg/yugioh_card_bg.wasm release/yugioh_card_bg.wasm
+          tar -czf release/yugioh-card-assets.tar.gz -C assets .
+      - name: Build frontend
+        shell: bash
+        working-directory: web
+        run: |
+          npm ci
+          npm run build
+          tar -czf ../release/yugioh-card-web.tar.gz -C dist .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-and-wasm
+          path: release/*
+          if-no-files-found: error
+
+  native:
+    if: github.ref_name != 'release-latest'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+          - runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+          - runner: macos-15-intel
+            target: x86_64-apple-darwin
+          - runner: macos-15
+            target: aarch64-apple-darwin
+          - runner: windows-2022
+            target: x86_64-pc-windows-msvc
+          - runner: windows-11-arm
+            target: aarch64-pc-windows-msvc
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - name: Build executable on Unix
+        if: runner.os != 'Windows'
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          cargo build --locked --release --target "$TARGET" --bin yugioh-card-cli
+          mkdir -p release
+          cp "target/$TARGET/release/yugioh-card-cli" "release/yugioh-card-cli-$TARGET"
+      - name: Build executable on Windows
+        if: runner.os == 'Windows'
+        shell: cmd
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          cargo build --locked --release --target %TARGET% --bin yugioh-card-cli
+          if errorlevel 1 exit /b %errorlevel%
+          mkdir release
+          copy "target\%TARGET%\release\yugioh-card-cli.exe" "release\yugioh-card-cli-%TARGET%.exe"
+          if errorlevel 1 exit /b %errorlevel%
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-${{ matrix.target }}
+          path: release/*
+          if-no-files-found: error
+
+  publish:
+    if: github.ref_name != 'release-latest'
+    needs: [web, native]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release
+          merge-multiple: true
+      - name: Upload releases
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release create "$RELEASE_TAG" --verify-tag --title "$RELEASE_TAG" --generate-notes
+          fi
+          gh release upload "$RELEASE_TAG" release/* --clobber
+          if gh release view release-latest >/dev/null 2>&1; then
+            gh api --method PATCH "repos/$GH_REPO/git/refs/tags/release-latest" -f sha="$GITHUB_SHA" -F force=true >/dev/null
+          else
+            gh release create release-latest --target "$GITHUB_SHA" --title release-latest --notes "Rolling build of the most recently published tag." --latest=false
+          fi
+          gh release upload release-latest release/* --clobber
