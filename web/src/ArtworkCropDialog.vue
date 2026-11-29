@@ -31,7 +31,7 @@ onMounted(async () => {
       ready() { ready.value = true; },
     });
   } catch {
-    error.value = '无法读取这张图片，请重新选择 PNG 或 JPEG。';
+    error.value = '无法读取这张图片，请重新选择 PNG、JPEG 或 WebP。';
   }
 });
 

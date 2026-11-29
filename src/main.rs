@@ -129,8 +129,8 @@ mod native {
             None if value.is_empty() => return Ok(None),
             None if value.starts_with("data:") => {
                 let (header, encoded) = value.split_once(',').ok_or("invalid artwork data URL")?;
-                if !matches!(header, "data:image/png;base64" | "data:image/jpeg;base64") {
-                    return Err("artwork data URL must contain base64 PNG or JPEG".into());
+                if !matches!(header, "data:image/png;base64" | "data:image/jpeg;base64" | "data:image/webp;base64") {
+                    return Err("artwork data URL must contain base64 PNG, JPEG or WebP".into());
                 }
                 return STANDARD
                     .decode(encoded)
@@ -139,7 +139,7 @@ mod native {
             }
             None if value.contains("://") => {
                 return Err(
-                    "CLI artwork must be a local file or a base64 PNG/JPEG data URL".into(),
+                    "CLI artwork must be a local file or a base64 PNG/JPEG/WebP data URL".into(),
                 );
             }
             None => input.parent().unwrap_or(Path::new("")).join(value),

@@ -42,7 +42,7 @@ impl Card {
     }
 
     /// Render a card as PNG. The resolver yields bytes for each required asset once.
-    /// Pass encoded PNG or JPEG artwork separately, or `None` for a blank artwork area.
+    /// Pass encoded PNG, JPEG or WebP artwork separately, or `None` for a blank artwork area.
     pub fn render_png<T: AsRef<[u8]>>(
         &self,
         mut load: impl FnMut(&str) -> Result<T, String>,

@@ -129,8 +129,8 @@ function setArtwork(value) {
 function loadArtwork(file) {
   if (!file || !canHaveArt.value) return;
   actionError.value = '';
-  if (!['image/png', 'image/jpeg'].includes(file.type) && !/\.(png|jpe?g)$/i.test(file.name)) {
-    actionError.value = '请选择 PNG 或 JPEG 图片。';
+  if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) && !/\.(png|jpe?g|webp)$/i.test(file.name)) {
+    actionError.value = '请选择 PNG、JPEG 或 WebP 图片。';
     return;
   }
   if (file.size > 16 * 1024 * 1024) {
@@ -303,7 +303,7 @@ function setScale(event) {
         </header>
 
         <div v-if="mode === 'form'" class="editor-content" :key="kind">
-          <input ref="fileInput" type="file" accept="image/png,image/jpeg,.png,.jpg,.jpeg" hidden
+          <input ref="fileInput" type="file" accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" hidden
             @change="loadArtwork($event.target.files?.[0]); $event.target.value = ''">
           <details v-for="(section, index) in sections" :key="section.id" class="editor-group" :open="!section.collapsed">
             <summary>{{ section.title }}</summary>
@@ -317,7 +317,7 @@ function setScale(event) {
                 <button class="button compact" type="button" @click="fileInput?.click()">选择图片</button>
               </div>
               <input id="artwork-url" type="text" :value="data.artwork?.startsWith('data:') ? '' : data.artwork"
-                placeholder="粘贴图片网址，或把 PNG / JPEG 拖到这里" @change="setArtwork($event.target.value.trim())">
+                placeholder="粘贴图片网址，或把 PNG / JPEG / WebP 拖到这里" @change="setArtwork($event.target.value.trim())">
               <div v-if="data.artwork" class="artwork-current">
                 <span>{{ files[kind] || (data.artwork.startsWith('data:') ? '已嵌入主图' : '已设置主图网址') }}</span>
                 <button type="button" class="text-button" @click="setArtwork('')">移除主图</button>

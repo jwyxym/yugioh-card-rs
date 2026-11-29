@@ -262,7 +262,7 @@ struct Scene<'a> {
 
 impl<'a> Scene<'a> {
     fn asset(&self, file: &str) -> String {
-        format!("{}/image/{file}.png", self.card.kind)
+        format!("{}/image/{file}.webp", self.card.kind)
     }
 
     fn sprite(&mut self, file: &str, x: i32, y: i32) {
