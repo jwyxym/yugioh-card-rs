@@ -16,6 +16,7 @@ pub(crate) type Fonts<'a> = BTreeMap<&'a str, Face<'a>>;
 struct FontSet<'a> {
     main: &'a Face<'a>,
     fallback: Option<&'a Face<'a>>,
+    ruby: Option<&'a Face<'a>>,
 }
 
 impl<'a> FontSet<'a> {
@@ -23,7 +24,8 @@ impl<'a> FontSet<'a> {
         let mut keys = text.font_keys();
         Self {
             main: &fonts[keys.next().unwrap().as_str()],
-            fallback: keys.next().map(|key| &fonts[key.as_str()]),
+            fallback: if text.fallback.is_empty() { None } else { keys.next().map(|key| &fonts[key.as_str()]) },
+            ruby: fonts.get("yugioh/font/ygo-tip.ttf"),
         }
     }
 
@@ -50,7 +52,11 @@ impl<'a> FontSet<'a> {
             .sum()
     }
 
-    fn outline(&self, mut x: f32, y: f32, value: &str, size: f32, builder: &mut PathBuilder) {
+    fn outline(&self, x: f32, y: f32, value: &str, size: f32, builder: &mut PathBuilder) {
+        self.outline_spaced(x, y, value, size, 0.0, builder);
+    }
+
+    fn outline_spaced(&self, mut x: f32, y: f32, value: &str, size: f32, spacing: f32, builder: &mut PathBuilder) {
         for (face, id) in value.chars().filter_map(|c| self.glyph(c)) {
             let scale = size / f32::from(face.units_per_em());
             face.outline_glyph(
@@ -62,7 +68,7 @@ impl<'a> FontSet<'a> {
                     scale,
                 },
             );
-            x += f32::from(face.glyph_hor_advance(id).unwrap_or(0)) * scale;
+            x += f32::from(face.glyph_hor_advance(id).unwrap_or(0)) * scale + spacing;
         }
     }
 }
@@ -126,10 +132,11 @@ fn runs<'a>(
     ruby: f32,
     wrap_width: f32,
 ) -> Vec<Run<'a>> {
+    let ruby_font: FontSet<'_> = FontSet { main: font.ruby.unwrap_or(font.main), fallback: Some(font.main), ruby: None };
     let make_run = |text, reading| Run {
         text,
         reading,
-        width: font.width(text, size).max(font.width(reading, ruby)),
+        width: font.width(text, size).max(ruby_font.width(reading, ruby)),
     };
     let mut result = Vec::new();
     let mut rest = value;
@@ -227,14 +234,17 @@ fn layout<'a>(text: &'a Text, font: &FontSet<'_>, size: f32, ruby: f32) -> Vec<L
 
 fn outline_line(
     path: &mut PathBuilder,
+    ruby_path: &mut PathBuilder,
     line: &Line<'_>,
     font: &FontSet<'_>,
     (size, ruby): (f32, f32),
     mut x: f32,
     baseline: f32,
     gap: f32,
+    ruby_offset: f32,
 ) {
     let spaces = line.runs.iter().any(|run| run.space());
+    let ruby_font: FontSet<'_> = FontSet { main: font.ruby.unwrap_or(font.main), fallback: Some(font.main), ruby: None };
     for run in &line.runs {
         let text_width = font.width(run.text, size);
         font.outline(
@@ -245,13 +255,19 @@ fn outline_line(
             path,
         );
         if !run.reading.is_empty() {
-            let reading_width = font.width(run.reading, ruby);
-            font.outline(
-                x + (run.width - reading_width) / 2.0,
-                baseline - size * 0.84,
+            let reading_width: f32 = ruby_font.width(run.reading, ruby);
+            let gaps: usize = run.reading.chars().count().saturating_sub(1);
+            let spacing: f32 = if run.text.chars().count() > 1 && gaps > 0 {
+                ((run.width * 0.9 - reading_width) / gaps as f32).max(0.0).min(size - ruby / 2.0)
+            } else { 0.0 };
+            let width: f32 = reading_width + spacing * gaps as f32;
+            ruby_font.outline_spaced(
+                x + (run.width - width) / 2.0,
+                baseline - size * 0.84 + ruby_offset,
                 run.reading,
                 ruby,
-                path,
+                spacing,
+                ruby_path,
             );
         }
         x += run.width;
@@ -309,15 +325,18 @@ pub(crate) fn draw(
         };
         let baseline = text.area.y as f32 + size * 0.84 + index as f32 * size * leading;
         let mut path = PathBuilder::new();
-        outline_line(&mut path, line, &font, (size, ruby), 0.0, baseline, gap);
+        let mut ruby_path: PathBuilder = PathBuilder::new();
+        outline_line(&mut path, &mut ruby_path, line, &font, (size, ruby), 0.0, baseline, gap, text.ruby_offset * size / text.size);
+        let line_transform: Transform = Transform::from_row(shrink, 0.0, 0.0, 1.0, x, 0.0).post_concat(transform);
         paint(
             canvas,
             text,
             path,
             baseline,
             size,
-            Transform::from_row(shrink, 0.0, 0.0, 1.0, x, 0.0).post_concat(transform),
+            line_transform,
         )?;
+        paint_ruby(canvas, text, ruby_path, baseline - size * 0.84 + text.ruby_offset * size / text.size, ruby, line_transform)?;
     }
     Ok(())
 }
@@ -345,14 +364,17 @@ pub(crate) fn draw_label(
         };
     let baseline = text.area.y as f32 + text.size * 0.84;
     let mut path = PathBuilder::new();
+    let mut ruby_path: PathBuilder = PathBuilder::new();
     outline_line(
         &mut path,
+        &mut ruby_path,
         &line,
         &font,
         (text.size, text.ruby),
         x,
         baseline,
         0.0,
+        text.ruby_offset,
     );
     if let Some(icon) = icon {
         draw_sprite(
@@ -370,7 +392,35 @@ pub(crate) fn draw_label(
         text.size,
         &mut path,
     );
-    paint(canvas, text, path, baseline, text.size, transform)
+    paint(canvas, text, path, baseline, text.size, transform)?;
+    paint_ruby(canvas, text, ruby_path, baseline - text.size * 0.84 + text.ruby_offset, text.ruby, transform)
+}
+
+fn paint_ruby(canvas: &mut Pixmap, text: &Text, path: PathBuilder, baseline: f32, size: f32, transform: Transform) -> Result<(), String> {
+    if let Some(path) = path.finish() {
+        let mut paint: Paint<'_> = Paint::default();
+        let fill: Color = color(&text.fill)?;
+        paint.set_color(fill);
+        if let Some(end) = &text.gradient {
+            if let Some(shader) = LinearGradient::new(
+                Point::from_xy(0.0, baseline - size * 0.82),
+                Point::from_xy(0.0, baseline),
+                vec![GradientStop::new(0.0, fill), GradientStop::new(1.0, color(end)?)],
+                SpreadMode::Pad,
+                Transform::identity(),
+            ) {
+                paint.shader = shader;
+            }
+            if text.stroke > 0.0 {
+                let mut stroke_paint: Paint<'_> = Paint::default();
+                stroke_paint.set_color(color(&text.stroke_color)?);
+                let stroke: Stroke = Stroke { width: size * 0.05, ..Default::default() };
+                canvas.stroke_path(&path, &stroke_paint, &stroke, transform, None);
+            }
+        }
+        canvas.fill_path(&path, &paint, FillRule::Winding, transform, None);
+    }
+    Ok(())
 }
 
 fn paint(

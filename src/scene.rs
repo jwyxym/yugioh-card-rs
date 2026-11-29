@@ -56,6 +56,7 @@ pub(crate) struct Text {
     pub fallback: &'static str,
     pub size: f32,
     pub ruby: f32,
+    pub ruby_offset: f32,
     pub align: Align,
     pub fill: String,
     pub gradient: Option<String>,
@@ -74,6 +75,7 @@ impl Text {
             fallback: "",
             size,
             ruby: 0.0,
+            ruby_offset: 0.0,
             align: Align::Left,
             fill: "black".into(),
             gradient: None,
@@ -98,6 +100,7 @@ impl Text {
                     }
                 )
             })
+            .chain((self.ruby > 0.0 && self.value.contains('[')).then_some("yugioh/font/ygo-tip.ttf".to_owned()))
     }
 }
 
@@ -183,7 +186,7 @@ fn style(card: &Card) -> Style {
             "custom2", "custom2", "custom2", "custom2", 92, 108, 250, 76, 1525, 44, 36, 1280, 36,
         ),
         (_, _, "jp") => (
-            "ygo-jp", "ygo-jp", "ygo-jp", "ygo-jp", 98, 108, 253, 80, 1528, 46, 38, 1288, 36,
+            "ygo-jp", "ygo-jp", "ygo-jp", "ygo-jp", 108, 108, 253, 80, 1528, 46, 38, 1288, 36,
         ),
         (_, _, "tc") => (
             "ygo-tc", "ygo-tc", "ygo-tc", "ygo-tc", 91, 108, 250, 76, 1525, 44, 36, 1280, 36,
@@ -234,7 +237,7 @@ fn style(card: &Card) -> Style {
             42,
         ),
         _ => (
-            "ygo-sc", "ygo-sc", "ygo-sc", "ygo-sc", 97, 108, 254, 76, 1528, 44, 36, 1282, 36,
+            "ygo-sc", "ygo-sc", "ygo-sc", "ygo-sc", 107, 108, 254, 76, 1528, 44, 36, 1282, 36,
         ),
     };
     Style {
@@ -412,6 +415,9 @@ impl<'a> Scene<'a> {
         } else {
             0.0
         };
+        if modern && style.ruby {
+            name.ruby_offset = 7.0;
+        }
         let default_name_color = if !rush && (!creature || xyz || link) {
             "white"
         } else {
@@ -425,6 +431,8 @@ impl<'a> Scene<'a> {
         if d.apply_name_gradient && !rush {
             name.fill.clone_from(&d.name_gradient_color1);
             name.gradient = Some(d.name_gradient_color2.clone());
+            name.stroke = style.name_size * 0.05;
+            name.stroke_color = "#00000099".into();
         }
         self.text(name);
 
