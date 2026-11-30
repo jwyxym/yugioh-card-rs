@@ -56,8 +56,17 @@ pub(crate) struct Text {
     pub fallback: &'static str,
     pub size: f32,
     pub line_height_scale: f32,
+    pub line_height: Option<f32>,
+    pub fit_horizontal: bool,
+    pub small_font_size: Option<f32>,
     pub letter_spacing: f32,
+    pub word_spacing: f32,
+    pub legacy_spacing: bool,
+    pub baseline_shift: f32,
+    pub y_fraction: f32,
+    pub height_fraction: f32,
     pub ruby: f32,
+    pub ruby_font: &'static str,
     pub ruby_offset: f32,
     pub align: Align,
     pub fill: String,
@@ -77,8 +86,17 @@ impl Text {
             fallback: "",
             size,
             line_height_scale: 1.0,
+            line_height: None,
+            fit_horizontal: false,
+            small_font_size: None,
             letter_spacing: 0.0,
+            word_spacing: 0.0,
+            legacy_spacing: false,
+            baseline_shift: 0.0,
+            y_fraction: 0.0,
+            height_fraction: 0.0,
             ruby: 0.0,
+            ruby_font: if font.starts_with("rd-") { "rush-duel/font/rd-tip.ttf" } else { "yugioh/font/ygo-tip.ttf" },
             ruby_offset: 0.0,
             align: Align::Left,
             fill: "black".into(),
@@ -104,7 +122,7 @@ impl Text {
                     }
                 )
             })
-            .chain((self.ruby > 0.0 && self.value.contains('[')).then_some("yugioh/font/ygo-tip.ttf".to_owned()))
+            .chain((self.ruby > 0.0 && self.value.contains('[')).then_some(self.ruby_font.to_owned()))
     }
 }
 
@@ -123,6 +141,36 @@ struct Style {
     pendulum_top: i32,
     pendulum_size: f32,
     ruby: bool,
+}
+
+struct BodyStyle {
+    line_height: f32,
+    type_line_height: f32,
+    type_min_height: f32,
+    letter_spacing: f32,
+    word_spacing: f32,
+    ruby_size: f32,
+    ruby_offset: f32,
+}
+
+fn body_style(card: &Card) -> BodyStyle {
+    use CardKind::*;
+    let (line_height, type_line_height, type_min_height, letter_spacing, word_spacing, ruby_size, ruby_offset): (f32, f32, f32, f32, f32, f32, f32) = match (card.kind, card.data.text_style_preset.as_str(), card.language()) {
+        (RushDuel, _, "jp") => (1.4, 1.15, 0.0, 0.0, 0.0, 13.0, -6.0),
+        (RushDuel, _, _) => (1.39, 1.15, 0.0, 0.0, 0.0, 0.0, 0.0),
+        (YugiohSeries2, "custom1", _) => (1.15, 1.15, 10.0, 0.0, 0.0, 13.0, -9.0),
+        (YugiohSeries2, "custom2", _) => (1.2, 1.2, 10.0, 0.0, 0.0, 13.0, -9.0),
+        (YugiohSeries2, _, _) => (1.2, 1.2, 10.0, 0.0, 0.0, 14.0, -6.0),
+        (_, "custom1", _) => (1.15, 1.15, 10.0, 0.0, 0.0, 13.0, -9.0),
+        (_, "custom2", _) => (1.2, 1.2, 10.0, 0.0, 0.0, 13.0, -9.0),
+        (_, _, "jp") => (1.17, 1.17, 16.0, 0.0, 0.0, 13.0, -6.0),
+        (_, _, "tc") => (1.2, 1.2, 10.0, 0.0, 0.0, 0.0, 0.0),
+        (_, _, "kr") => (1.19, 1.19, 8.0, 0.0, 5.0, 0.0, 0.0),
+        (_, _, "en") => (1.02, 1.02, 0.0, 0.0, 0.0, 0.0, 0.0),
+        (_, _, "astral") => (1.04, 1.04, 0.0, 0.0, 0.0, 0.0, 0.0),
+        _ => (1.2, 1.2, 0.0, 2.0, 0.0, 0.0, 0.0),
+    };
+    BodyStyle { line_height, type_line_height, type_min_height, letter_spacing, word_spacing, ruby_size, ruby_offset }
 }
 
 fn style(card: &Card) -> Style {
@@ -493,6 +541,11 @@ impl<'a> Scene<'a> {
                 Area::new(221, style.pendulum_top, 950, 230),
                 style.ruby,
             );
+            effect.small_font_size = None;
+            if style.ruby && d.text_style_preset.is_empty() {
+                effect.ruby = 12.0 * d.body_text_font_size_scale;
+                effect.ruby_offset = (12.0 * 0.84 - 5.0) * d.body_text_font_size_scale;
+            }
             effect.compress.clear();
             self.text(effect);
         }
@@ -572,14 +625,26 @@ impl<'a> Scene<'a> {
 
     fn body(&self, value: &str, font: &'static str, size: f32, area: Area, ruby: bool) -> Text {
         let d = &self.card.data;
+        let defaults: BodyStyle = body_style(self.card);
         let mut text = Text::new(value, font, size * d.body_text_font_size_scale, area);
         text.line_height_scale = d.body_text_line_height_scale;
-        text.letter_spacing = d.body_text_letter_spacing;
+        text.line_height = Some(defaults.line_height);
+        text.fit_horizontal = true;
+        if self.card.kind == CardKind::Yugioh && self.card.language() == "en" && d.text_style_preset.is_empty() && d.body_text_font_size_scale <= 1.0 {
+            text.small_font_size = Some(36.0 * d.body_text_font_size_scale);
+        }
+        text.letter_spacing = defaults.letter_spacing + d.body_text_letter_spacing;
+        text.word_spacing = defaults.word_spacing;
+        text.legacy_spacing = self.card.kind == CardKind::Yugioh && self.card.language() == "jp" && d.text_style_preset.is_empty();
+        if text.legacy_spacing {
+            text.baseline_shift = text.size * 0.1;
+        }
         text.ruby = if ruby {
-            13.0 * d.body_text_font_size_scale
+            defaults.ruby_size * d.body_text_font_size_scale
         } else {
             0.0
         };
+        text.ruby_offset = if ruby { (defaults.ruby_size * 0.84 + defaults.ruby_offset) * d.body_text_font_size_scale } else { 0.0 };
         text.stroke = d.body_text_stroke_width;
         text.wrap = true;
         text.align = Align::from_str(&d.card_text_align);
@@ -591,10 +656,11 @@ impl<'a> Scene<'a> {
         use CardKind::*;
         let card = self.card;
         let d = &card.data;
+        let defaults: BodyStyle = body_style(card);
         let pendulum = d.card_layout == "pendulum";
         let show_type = creature && !d.monster_type_line.is_empty();
         let (x, width, top, height) = match card.kind {
-            RushDuel => (99, 1196, 1561, 350),
+            RushDuel => (99, 1196, if card.language() == "jp" { 1560 } else { 1561 }, 350),
             YugiohSeries2 => (
                 149,
                 if creature { 710 } else { 1095 },
@@ -612,10 +678,12 @@ impl<'a> Scene<'a> {
                 },
             ),
         };
-        let type_height = if show_type && card.kind != RushDuel {
-            (style.type_size * 1.24).ceil() as i32
+        let type_height: f32 = if show_type && card.kind != RushDuel {
+            style.type_size * defaults.type_line_height
+        } else if card.kind != RushDuel {
+            defaults.type_min_height
         } else {
-            0
+            0.0
         };
         if show_type {
             let (left, right) = if matches!(card.language(), "en" | "kr") {
@@ -643,18 +711,22 @@ impl<'a> Scene<'a> {
         } else {
             style.body
         };
+        let body_y: f32 = top as f32 + type_height + d.body_text_offset_y as f32;
+        let body_height: f32 = if card.kind == YugiohSeries2 { height as f32 } else { (height as f32 - if show_type { type_height } else { 0.0 }).max(1.0) };
         let mut body = self.body(
             &d.card_text,
             font,
             style.body_size,
             Area::new(
                 x + d.body_text_offset_x,
-                top + type_height + d.body_text_offset_y,
+                body_y.floor() as i32,
                 width,
-                (height - type_height).max(1) as u32,
+                body_height.floor().max(1.0) as u32,
             ),
             style.ruby,
         );
+        body.y_fraction = body_y.fract();
+        body.height_fraction = body_height.fract();
         body.fallback = style.body;
         self.text(body);
 
