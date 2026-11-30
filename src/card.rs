@@ -89,6 +89,10 @@ pub struct CardData {
     pub compress_card_text_segments: Vec<usize>,
     pub card_text_align: String,
     pub body_text_font_size_scale: f32,
+    pub body_text_line_height_scale: f32,
+    pub body_text_letter_spacing: f32,
+    pub body_text_offset_x: i32,
+    pub body_text_offset_y: i32,
     pub body_text_stroke_width: f32,
     pub card_number: String,
     pub password: String,
@@ -137,6 +141,10 @@ impl Default for CardData {
             compress_card_text_segments: Vec::new(),
             card_text_align: "justify".into(),
             body_text_font_size_scale: 1.0,
+            body_text_line_height_scale: 1.0,
+            body_text_letter_spacing: 0.0,
+            body_text_offset_x: 0,
+            body_text_offset_y: 0,
             body_text_stroke_width: 0.0,
             card_number: String::new(),
             password: String::new(),
@@ -315,6 +323,15 @@ impl Card {
         )?;
         if !(0.05..=8.0).contains(&d.body_text_font_size_scale) {
             return Err("bodyTextFontSizeScale must be in 0.05..=8".into());
+        }
+        if !(0.5..=3.0).contains(&d.body_text_line_height_scale) {
+            return Err("bodyTextLineHeightScale must be in 0.5..=3".into());
+        }
+        if !(-10.0..=20.0).contains(&d.body_text_letter_spacing) {
+            return Err("bodyTextLetterSpacing must be in -10..=20".into());
+        }
+        if !(-200..=200).contains(&d.body_text_offset_x) || !(-200..=200).contains(&d.body_text_offset_y) {
+            return Err("bodyTextOffsetX and bodyTextOffsetY must be in -200..=200".into());
         }
         if !(0.0..=40.0).contains(&d.body_text_stroke_width) {
             return Err("bodyTextStrokeWidth must be in 0..=40".into());

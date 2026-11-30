@@ -52,6 +52,18 @@ impl<'a> FontSet<'a> {
             .sum()
     }
 
+    fn width_with_spacing(&self, value: &str, size: f32, spacing: f32) -> f32 {
+        let gaps: usize = value.graphemes(true).count().saturating_sub(1);
+        self.width(value, size) + spacing * gaps as f32
+    }
+
+    fn outline_with_spacing(&self, mut x: f32, y: f32, value: &str, size: f32, spacing: f32, builder: &mut PathBuilder) {
+        for grapheme in value.graphemes(true) {
+            self.outline(x, y, grapheme, size, builder);
+            x += self.width(grapheme, size) + spacing;
+        }
+    }
+
     fn outline(&self, x: f32, y: f32, value: &str, size: f32, builder: &mut PathBuilder) {
         self.outline_spaced(x, y, value, size, 0.0, builder);
     }
@@ -131,12 +143,13 @@ fn runs<'a>(
     size: f32,
     ruby: f32,
     wrap_width: f32,
+    spacing: f32,
 ) -> Vec<Run<'a>> {
     let ruby_font: FontSet<'_> = FontSet { main: font.ruby.unwrap_or(font.main), fallback: Some(font.main), ruby: None };
     let make_run = |text, reading| Run {
         text,
         reading,
-        width: font.width(text, size).max(ruby_font.width(reading, ruby)),
+        width: font.width_with_spacing(text, size, spacing).max(ruby_font.width(reading, ruby)),
     };
     let mut result = Vec::new();
     let mut rest = value;
@@ -151,7 +164,7 @@ fn runs<'a>(
             && !reading.is_empty()
             && !base.contains('[')
         {
-            push_plain(&mut result, &rest[..index], font, size, wrap_width);
+            push_plain(&mut result, &rest[..index], font, size, wrap_width, spacing);
             result.push(make_run(base, if ruby > 0.0 { reading } else { "" }));
             rest = &after[end + 1..];
             plain = 0;
@@ -159,7 +172,7 @@ fn runs<'a>(
             plain = index + 1;
         }
     }
-    push_plain(&mut result, rest, font, size, wrap_width);
+    push_plain(&mut result, rest, font, size, wrap_width, spacing);
     result
 }
 
@@ -169,9 +182,10 @@ fn push_plain<'a>(
     font: &FontSet<'_>,
     size: f32,
     wrap_width: f32,
+    spacing: f32,
 ) {
     for token in text.split_word_bounds() {
-        let width = font.width(token, size);
+        let width: f32 = font.width_with_spacing(token, size, spacing);
         if width <= wrap_width {
             runs.push(Run {
                 text: token,
@@ -194,11 +208,11 @@ struct Line<'a> {
     justify: bool,
 }
 
-fn line(mut runs: Vec<Run<'_>>, justify: bool) -> Line<'_> {
+fn line(mut runs: Vec<Run<'_>>, justify: bool, spacing: f32) -> Line<'_> {
     while runs.last().is_some_and(|run| run.space()) {
         runs.pop();
     }
-    let width = runs.iter().map(|run| run.width).sum();
+    let width: f32 = runs.iter().map(|run| run.width).sum::<f32>() + spacing * runs.len().saturating_sub(1) as f32;
     Line {
         runs,
         width,
@@ -206,7 +220,7 @@ fn line(mut runs: Vec<Run<'_>>, justify: bool) -> Line<'_> {
     }
 }
 
-fn layout<'a>(text: &'a Text, font: &FontSet<'_>, size: f32, ruby: f32) -> Vec<Line<'a>> {
+fn layout<'a>(text: &'a Text, font: &FontSet<'_>, size: f32, ruby: f32, spacing: f32) -> Vec<Line<'a>> {
     let mut lines = Vec::new();
     for (index, segment) in text.value.split('\n').enumerate() {
         let wrap = text.wrap && !text.compress.contains(&(index + 1));
@@ -217,17 +231,17 @@ fn layout<'a>(text: &'a Text, font: &FontSet<'_>, size: f32, ruby: f32) -> Vec<L
         };
         let mut current = Vec::new();
         let mut width = 0.0;
-        for run in runs(segment.trim_end_matches('\r'), font, size, ruby, limit) {
-            if wrap && !current.is_empty() && !run.space() && width + run.width > limit {
-                lines.push(line(std::mem::take(&mut current), true));
+        for run in runs(segment.trim_end_matches('\r'), font, size, ruby, limit, spacing) {
+            if wrap && !current.is_empty() && !run.space() && width + spacing + run.width > limit {
+                lines.push(line(std::mem::take(&mut current), true, spacing));
                 width = 0.0;
             }
             if !current.is_empty() || !run.space() {
-                width += run.width;
+                width += run.width + if current.is_empty() { 0.0 } else { spacing };
                 current.push(run);
             }
         }
-        lines.push(line(current, false));
+        lines.push(line(current, false, spacing));
     }
     lines
 }
@@ -242,16 +256,18 @@ fn outline_line(
     baseline: f32,
     gap: f32,
     ruby_offset: f32,
+    letter_spacing: f32,
 ) {
     let spaces = line.runs.iter().any(|run| run.space());
     let ruby_font: FontSet<'_> = FontSet { main: font.ruby.unwrap_or(font.main), fallback: Some(font.main), ruby: None };
-    for run in &line.runs {
-        let text_width = font.width(run.text, size);
-        font.outline(
+    for (index, run) in line.runs.iter().enumerate() {
+        let text_width: f32 = font.width_with_spacing(run.text, size, letter_spacing);
+        font.outline_with_spacing(
             x + (run.width - text_width) / 2.0,
             baseline,
             run.text,
             size,
+            letter_spacing,
             path,
         );
         if !run.reading.is_empty() {
@@ -271,6 +287,9 @@ fn outline_line(
             );
         }
         x += run.width;
+        if index + 1 < line.runs.len() {
+            x += letter_spacing;
+        }
         if !spaces || run.space() {
             x += gap;
         }
@@ -286,17 +305,19 @@ pub(crate) fn draw(
     let font = FontSet::new(text, fonts);
     let mut size = text.size.min(text.area.h as f32 / 1.14);
     let mut ruby = text.ruby * size / text.size;
-    let leading = if ruby > 0.0 && text.value.contains('(') {
+    let leading: f32 = text.line_height_scale * if ruby > 0.0 && text.value.contains('(') {
         1.36
     } else {
         1.15
     };
-    let mut lines = layout(text, &font, size, ruby);
+    let mut spacing: f32 = (text.letter_spacing * size / text.size).max(-size * 0.5);
+    let mut lines = layout(text, &font, size, ruby, spacing);
     while lines.len() as f32 * size * leading > text.area.h as f32 && size > 2.0 {
         let factor = (text.area.h as f32 / (lines.len() as f32 * size * leading)).clamp(0.72, 0.96);
         size *= factor;
         ruby *= factor;
-        lines = layout(text, &font, size, ruby);
+        spacing = (text.letter_spacing * size / text.size).max(-size * 0.5);
+        lines = layout(text, &font, size, ruby, spacing);
     }
     let max_width = text.area.w as f32;
     let left = text.area.x as f32;
@@ -326,7 +347,7 @@ pub(crate) fn draw(
         let baseline = text.area.y as f32 + size * 0.84 + index as f32 * size * leading;
         let mut path = PathBuilder::new();
         let mut ruby_path: PathBuilder = PathBuilder::new();
-        outline_line(&mut path, &mut ruby_path, line, &font, (size, ruby), 0.0, baseline, gap, text.ruby_offset * size / text.size);
+        outline_line(&mut path, &mut ruby_path, line, &font, (size, ruby), 0.0, baseline, gap, text.ruby_offset * size / text.size, spacing);
         let line_transform: Transform = Transform::from_row(shrink, 0.0, 0.0, 1.0, x, 0.0).post_concat(transform);
         paint(
             canvas,
@@ -351,8 +372,9 @@ pub(crate) fn draw_label(
 ) -> Result<(), String> {
     let font = FontSet::new(text, fonts);
     let line = line(
-        runs(&text.value, &font, text.size, text.ruby, f32::INFINITY),
+        runs(&text.value, &font, text.size, text.ruby, f32::INFINITY, 0.0),
         false,
+        0.0,
     );
     let suffix_width = font.width(suffix, text.size);
     let icon_width = icon.map_or(0.0, |image| image.width() as f32 + 12.0);
@@ -375,6 +397,7 @@ pub(crate) fn draw_label(
         baseline,
         0.0,
         text.ruby_offset,
+        0.0,
     );
     if let Some(icon) = icon {
         draw_sprite(

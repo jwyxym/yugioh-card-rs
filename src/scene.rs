@@ -55,6 +55,8 @@ pub(crate) struct Text {
     pub font: &'static str,
     pub fallback: &'static str,
     pub size: f32,
+    pub line_height_scale: f32,
+    pub letter_spacing: f32,
     pub ruby: f32,
     pub ruby_offset: f32,
     pub align: Align,
@@ -74,6 +76,8 @@ impl Text {
             font,
             fallback: "",
             size,
+            line_height_scale: 1.0,
+            letter_spacing: 0.0,
             ruby: 0.0,
             ruby_offset: 0.0,
             align: Align::Left,
@@ -569,6 +573,8 @@ impl<'a> Scene<'a> {
     fn body(&self, value: &str, font: &'static str, size: f32, area: Area, ruby: bool) -> Text {
         let d = &self.card.data;
         let mut text = Text::new(value, font, size * d.body_text_font_size_scale, area);
+        text.line_height_scale = d.body_text_line_height_scale;
+        text.letter_spacing = d.body_text_letter_spacing;
         text.ruby = if ruby {
             13.0 * d.body_text_font_size_scale
         } else {
@@ -642,8 +648,8 @@ impl<'a> Scene<'a> {
             font,
             style.body_size,
             Area::new(
-                x,
-                top + type_height,
+                x + d.body_text_offset_x,
+                top + type_height + d.body_text_offset_y,
                 width,
                 (height - type_height).max(1) as u32,
             ),

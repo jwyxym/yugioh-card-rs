@@ -31,7 +31,7 @@ const front = {
   artwork: '', name: '', nameColor: '', language: 'sc', cardLayout: 'monster', monsterFrame: 'normal',
   attribute: 'dark', level: 0, spellTrapIcon: '', atk: 0, def: 0, monsterTypeLine: '',
   cardText: '', cardTextAlign: 'justify', cardNumber: '', cornerMark: '',
-  compressCardTextSegments: [], bodyTextFontSizeScale: 1, bodyTextStrokeWidth: 0,
+  compressCardTextSegments: [], bodyTextFontSizeScale: 1, bodyTextLineHeightScale: 1, bodyTextLetterSpacing: 0, bodyTextOffsetX: 0, bodyTextOffsetY: 0, bodyTextStrokeWidth: 0,
 };
 const typography = {
   textStylePreset: '', nameTextAlign: 'left', applyNameGradient: false,
@@ -131,6 +131,10 @@ export function cardSections(kind, data) {
   const style = [
     text('nameColor', '卡名颜色', false, '自动，例如 #ffffff'),
     select('cardTextAlign', '正文对齐', alignments),
+    number('bodyTextLineHeightScale', '正文行距倍率', 0.5, 3, 0.05),
+    number('bodyTextLetterSpacing', '正文字间距', -10, 20, 0.5),
+    number('bodyTextOffsetX', '正文水平偏移', -200, 200),
+    number('bodyTextOffsetY', '正文垂直偏移', -200, 200),
     number('bodyTextFontSizeScale', '正文大小倍率', 0.05, 8, 0.05),
     number('bodyTextStrokeWidth', '描边宽度', 0, 40, 0.1),
     { key: 'compressCardTextSegments', label: '单行压缩段落', type: 'list', placeholder: '例如 1, 3', wide: true },
@@ -158,7 +162,7 @@ export function cardSections(kind, data) {
   return [
     { id: 'basic', title: '基本信息', fields: base },
     { id: 'text', title: '数值与效果', fields: details },
-    { id: 'style', title: '文字排版', fields: style, collapsed: true },
-    { id: 'marks', title: '编号与工艺', fields: marks, collapsed: true },
+    { id: 'style', title: '文字排版', fields: style },
+    { id: 'marks', title: '编号与工艺', fields: marks },
   ];
 }
